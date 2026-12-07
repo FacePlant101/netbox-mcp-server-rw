@@ -1052,7 +1052,8 @@ def _resolve_branch(branch: str, for_write: bool = True) -> dict:
     The ready check is a pre-check for clear errors: the branch can still change state
     before the write lands. The authoritative guard is the plugin itself, which fails any
     request whose X-NetBox-Branch names a branch that is not ready (netbox-branching 1.1.3
-    answers HTTP 500 rather than its intended 400 "Selected branch is not ready.").
+    answers HTTP 500 rather than its intended 400 "Selected branch is not ready."; 1.2.4
+    answers the 400).
     """
     if not branch or not branch.strip():
         raise ValueError("A branch is required; changes are never written to main")
@@ -1090,8 +1091,8 @@ def _is_branch_error(e: httpx.HTTPStatusError) -> bool:
     """Whether an error reading a branch may mean the branch itself is unusable.
 
     netbox-branching 1.1.3 answers 500 for a branch that isn't ready (e.g. merged while
-    cached as ready here) and 400 for an unknown one; its messages are translatable, so
-    the status is all there is to go on.
+    cached as ready here) and 400 for an unknown one; 1.2.4 answers 400 for both. Its
+    messages are translatable, so the status is all there is to go on.
     """
     status = e.response.status_code
     return status == 400 or status >= 500
@@ -1367,7 +1368,8 @@ def netbox_update_objects(
 # Deleting an object also deletes rows linked to it through NetBox's generic relations.
 # These related models aren't isolated by NetBox Branching, so a delete inside a branch
 # removes their rows from main immediately, before any merge (verified with
-# netbox-branching 1.1.3 on NetBox 4.5). Image attachments, contact assignments and
+# netbox-branching 1.1.3 on NetBox 4.5; the same three on 1.2.4 with NetBox 4.7.6, read
+# from the model definitions). Image attachments, contact assignments and
 # journal entries are branch-isolated and safe. All three endpoints exist on every NetBox
 # version netbox-branching supports (4.1+). A model NetBox reports as branchable at
 # startup is skipped (see _active_unbranched_dependents).
@@ -1379,12 +1381,13 @@ UNBRANCHED_DEPENDENTS = (
 
 # Uploaded files live in media storage, which NetBox Branching doesn't isolate: changing a
 # device type's image or deleting the device type removes the old file at once
-# (DeviceType.save() and delete() in NetBox 4.5). The only file fields on writable models.
+# (DeviceType.save() and delete() in NetBox 4.5 and 4.7.6). The only file fields on
+# writable models.
 FILE_FIELDS = {"dcim.devicetype": ("front_image", "rear_image")}
 
-# Versions the delete and event-rule behaviour was verified against
-VERIFIED_NETBOX = "4.5."
-VERIFIED_BRANCHING = "1.1."
+# (NetBox, netbox-branching) version prefixes the delete and event-rule behaviour was
+# verified against: 4.5 with 1.1 (1.1.3), and 4.7 with 1.2 (4.7.6 with 1.2.4)
+VERIFIED_VERSIONS = (("4.5.", "1.1."), ("4.7.", "1.2."))
 
 
 def _active_unbranched_dependents() -> list[tuple[str, str]]:
@@ -1567,11 +1570,11 @@ BARE_ID_LINKS: dict[str, dict[str, str]] = {
 }
 
 # CASCADE links the trace doesn't follow from the holder's API JSON (a hidden field, a bare
-# ID, or a cache NetBox doesn't keep current), verified against NetBox 4.5: for each endpoint of a
-# linked-to object, the (endpoint, filter) pairs that list the objects holding such a link
-# to it. ModuleBay.parent is hidden and isn't updated when a module moves, so it can point
-# at a bay of another device or module; a doomed device or module therefore also dooms its
-# whole module bay subtree, found downward through these filters.
+# ID, or a cache NetBox doesn't keep current), verified against NetBox 4.5 and 4.7.6: for
+# each endpoint of a linked-to object, the (endpoint, filter) pairs that list the objects
+# holding such a link to it. ModuleBay.parent is hidden and isn't updated when a module
+# moves, so it can point at a bay of another device or module; a doomed device or module
+# therefore also dooms its whole module bay subtree, found downward through these filters.
 HIDDEN_CASCADES: dict[str, tuple[tuple[str, str], ...]] = {
     "dcim/devices": (("dcim/module-bays", "device_id"), ("dcim/modules", "device_id")),
     "dcim/modules": (("dcim/module-bays", "module_id"),),
@@ -1762,10 +1765,11 @@ def _check_subscriptions() -> None:
 
     NetBox notifies subscribers whenever a subscribed object is saved or deleted, also
     inside a branch, and the notification lands in main (verified with netbox-branching
-    1.1.3 on NetBox 4.5). A write also saves objects other than the ones it names (a
-    cable's terminations, a wireless link's interfaces, the device of a deleted primary
-    IP), so any subscription to an object NetBox reports as branchable counts (plugin
-    models included), as with event rules; if it didn't report them, any subscription.
+    1.1.3 on NetBox 4.5; notifications are still not branchable in 1.2.4). A write also
+    saves objects other than the ones it names (a cable's terminations, a wireless link's
+    interfaces, the device of a deleted primary IP), so any subscription to an object NetBox
+    reports as branchable counts (plugin models included), as with event rules; if it didn't
+    report them, any subscription.
 
     Raises:
         ValueError: If such a subscription exists, or subscriptions can't be checked.
@@ -1829,7 +1833,8 @@ def _check_event_rules() -> None:
 
     NetBox runs event rules for changes made inside branches too, so webhooks and scripts
     would act on unreviewed changes as if they had happened in main (verified with
-    netbox-branching 1.1.3 on NetBox 4.5). A write can also create, change or delete
+    netbox-branching 1.1.3 on NetBox 4.5; the main-only condition below was re-verified with
+    1.2.4 on NetBox 4.7.6). A write can also create, change or delete
     related objects of other types (a device's interfaces, cascades), so any enabled rule
     on an object type NetBox reports as branchable counts (plugin models and image
     attachments included; any rule if it didn't report them), except rules whose IDs are
@@ -2014,12 +2019,15 @@ def warn_if_unverified_versions(client: NetBoxRestClient) -> None:
     netbox_version = str(status.get("netbox-version") or "")
     plugins = status.get("plugins") or {}
     branching = next((str(v) for k, v in plugins.items() if "branching" in str(k)), "")
-    if not netbox_version.startswith(VERIFIED_NETBOX) or not branching.startswith(
-        VERIFIED_BRANCHING
+    if not any(
+        netbox_version.startswith(nb) and branching.startswith(br) for nb, br in VERIFIED_VERSIONS
     ):
+        verified = " and ".join(
+            f"NetBox {nb}x with netbox-branching {br}x" for nb, br in VERIFIED_VERSIONS
+        )
         logger.warning(
-            f"Branch write safety checks were verified with NetBox {VERIFIED_NETBOX}x and "
-            f"netbox-branching {VERIFIED_BRANCHING}x; this is NetBox {netbox_version or '?'} "
+            f"Branch write safety checks were verified with {verified}; "
+            f"this is NetBox {netbox_version or '?'} "
             f"with netbox-branching {branching or '?'}. Re-verify which related objects leak "
             "into main on delete and how event rules behave before relying on them."
         )
