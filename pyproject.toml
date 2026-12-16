@@ -7,7 +7,7 @@ name = "netbox-mcp-server-rw"
 version = "1.2.2"
 description = "NetBox MCP server, read-only by default with branch-only writes (fork of netbox-mcp-server)"
 readme = "README.md"
-requires-python = ">=3.11,<3.15"
+requires-python = ">=3.15,<3.16"
 dependencies = [
     "httpx>=0.28.1",
     "fastmcp>=3.4.8,<5",
