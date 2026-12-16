@@ -590,7 +590,7 @@ def test_search_in_branch_surfaces_branch_errors(mock_netbox, status):
     """Detected by re-checking the branch, not by matching the (translatable) message.
 
     netbox-branching 1.1.3 answers 500 for a branch that isn't ready (e.g. merged while
-    still cached as ready here), 400 for an unknown one.
+    still cached as ready here), 400 for an unknown one; 1.2.4 answers 400 for both.
     """
     merged_now = {**READY, "status": {"value": "merged"}}
     mock_netbox.get.side_effect = [
@@ -1345,7 +1345,10 @@ def test_writes_refused_when_event_rules_cannot_be_checked(mock_netbox):
     ("status", "warns"),
     [
         ({"netbox-version": "4.5.10", "plugins": {"netbox_branching": "1.1.3"}}, False),
-        ({"netbox-version": "4.7.0", "plugins": {"netbox_branching": "1.2.1"}}, True),
+        ({"netbox-version": "4.7.6", "plugins": {"netbox_branching": "1.2.4"}}, False),
+        ({"netbox-version": "4.6.10", "plugins": {"netbox_branching": "1.1.3"}}, True),
+        ({"netbox-version": "4.7.6", "plugins": {"netbox_branching": "1.1.3"}}, True),
+        ({"netbox-version": "4.5.10", "plugins": {"netbox_branching": "1.2.4"}}, True),
         ({"netbox-version": "4.5.1", "plugins": {}}, True),
     ],
 )
