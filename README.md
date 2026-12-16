@@ -251,7 +251,9 @@ to evaluate and the rule stops firing entirely, in main too. Check the pipeline 
 relying on these conditions. Verified with netbox-branching 1.1.3 on NetBox 4.5.10: with the
 pipeline entry, a main-only rule stays silent for branch changes and fires for changes in main;
 without it, the rule never fires (NetBox logs `Invalid key path: active_branch`). The behaviour
-before NetBox 4.3.4 follows from NetBox's code and hasn't been tested live.
+before NetBox 4.3.4 follows from NetBox's code and hasn't been tested live. Re-verified with
+netbox-branching 1.2.4 on NetBox 4.7.6, with the pipeline entry: a main-only rule queued a
+webhook for a change in main and none for a change in a branch.
 
 The event rule, bookmark, subscription and job checks need an API token that sees every row:
 NetBox silently filters API lists by the token user's permission constraints (by default users
@@ -264,8 +266,10 @@ deleting a device type that has images, would delete main's image file at once, 
 refused. Which models are branchable is read from NetBox at startup;
 if NetBox can't report it, deletes are refused.
 
-These behaviours were verified with netbox-branching 1.1.3 on NetBox 4.5; on other versions the
-server logs a reminder at startup to re-verify them.
+These behaviours were verified with netbox-branching 1.1.3 on NetBox 4.5, and again with
+netbox-branching 1.2.4 on NetBox 4.7.6: the same three models (bookmarks, subscriptions, jobs)
+aren't branched there, and the same links are hidden or bare IDs in the API. On other versions
+the server logs a reminder at startup to re-verify them.
 With `TRANSPORT=http`, `ENABLE_WRITE` requires `MCP_AUTH_TOKEN`; the server will not start otherwise.
 
 #### Supported NetBox versions
